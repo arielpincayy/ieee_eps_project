@@ -1,0 +1,159 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage{lmodern,graphicx,booktabs,amsmath,siunitx,float,geometry,caption}\usepackage[hidelinks]{hyperref}
+\geometry{margin=2.5cm}
+\sisetup{locale=FR}
+\graphicspath{{fig/}}
+\newcommand{\fig}[3]{\begin{figure}[H]\centering\includegraphics[width=#2\linewidth]{#1}\caption{#3}\end{figure}}
+\title{An\'alisis de datos de confiabilidad en electr\'onica de potencia\\[2pt]\large IGBT (CORA/UPC), paquetes TU~Delft y MOSFET NASA PCoE}
+\author{Proyecto IEEE EPS -- Open Data for Benchmarking}
+\date{\today}
+\begin{document}
+\maketitle
+\begin{abstract}
+Se analizan tres conjuntos de datos abiertos de envejecimiento de dispositivos de potencia: (i) tres IGBT Si bajo \emph{power cycling} acelerado hasta el fallo, (ii) datos de la tesis de TU~Delft sobre materiales de uni\'on y enfriamiento, y (iii) 42 tests de estr\'es t\'ermico en MOSFET de la NASA. Los an\'alisis completos e interactivos est\'an en tres notebooks Jupyter; este reporte resume la metodolog\'ia, los resultados verificados y sus limitaciones. Adem\'as se entrenan modelos cl\'asicos de aprendizaje autom\'atico (Ridge, perceptr\'on multicapa y \emph{random forest}) para estimar la degradaci\'on en cada conjunto, validados siempre sobre unidades no vistas (dispositivo, test o muestra).
+\end{abstract}
+\tableofcontents
+\newpage
+\input{glosario}
+
+\section{IGBT Si bajo power cycling acelerado}
+Tres m\'odulos Semikron SKM50GB12T4 (DUT1--3) se ciclaron a \SI{35}{A} (ton \SI{6}{s}, toff \SI{2}{s}) hasta el fallo; DUT2 fue pre-degradado cortando uno de sus seis bond wires. Las ${\sim}$7,4 M muestras el\'ectricas por dispositivo se redujeron a una fila por ciclo de potencia (Vce en conducci\'on, Tj m\'ax/m\'in, Tc, Rth,j-c).
+
+\begin{table}[H]\centering\caption{Resumen por dispositivo (medianas de los primeros/\'ultimos 100 ciclos).}
+\begin{tabular}{lrrrrrr}\toprule
+DUT & Ciclos & Horas & $R_{th}$ ini [K/W] & $R_{th}$ fin [K/W] & $\Delta R_{th}$ [\%] & $\Delta V_{ce}$ [\%]\\\midrule
+DUT1 & 22\,483 & 49,96 & 0,799 & 1,022 & 28,0 & 6,7\\
+DUT2 & 18\,665 & 41,48 & 0,826 & 0,980 & 18,6 & 7,9\\
+DUT3 & 15\,660 & 34,80 & 0,814 & 1,008 & 23,9 & 7,5\\\bottomrule
+\end{tabular}\end{table}
+
+\fig{01_c6_1.png}{.95}{Evoluci\'on de $R_{th,j\text{-}c}$ por ciclo.}
+\fig{01_c10_3.png}{.95}{Indicadores normalizados frente a la fracci\'on de vida.}
+
+\subsection{Estimaci\'on de vida restante}
+Con el criterio $R_{th}\ge 1{,}2\,R_{th,0}$ y un ajuste exponencial $a+b e^{cx}$ a una fracci\'on inicial de la vida:
+\begin{table}[H]\centering\caption{Ciclo de cruce del umbral: real vs.\ predicho.}
+\begin{tabular}{lrrr}\toprule
+DUT & Real & Pred.\ (50\%) & Pred.\ (75\%)\\\midrule
+DUT1 & 16\,670 & 15\,285 & 17\,380\\
+DUT2 & --- (nunca cruza) & 13\,347 & ---\\
+DUT3 & 13\,522 & 11\,363 & 12\,948\\\bottomrule
+\end{tabular}\end{table}
+El error es de $-1385$ y $-2159$ ciclos con 50\% de datos y de $+710$ y $-574$ con 75\%. DUT2 no alcanza el umbral, por lo que all\'i el criterio no es aplicable.
+\fig{01_c17_6.png}{.95}{Ajustes exponenciales y umbral de $+20\%$.}
+
+\subsection{Modelos de degradaci\'on}
+\paragraph{Datos y variables.} Cada DUT se reduce a una fila por ciclo de \SI{8}{s}. Cada indicador ($R_{th,j\text{-}c}$, $V_{ce,on}$, $T_{j,\max}$, $\Delta T_j$, $T_c$) se suaviza con una mediana m\'ovil causal de 300 ciclos (solo usa el pasado) y se a\~nade su cambio respecto a la ventana anterior. Se usan valores absolutos, no normalizados: los tres DUT terminan con valores casi iguales ($R_{th}\approx$ 0,98--1,02~K/W, $T_{j,\max}\approx$ 227--229~\textdegree C) aunque el cambio relativo de $R_{th}$ difiera (+18,6\,\% a +28,0\,\%). Se submuestrea 1 de cada 25 ciclos.
+
+\paragraph{Objetivo y validaci\'on.} Se predice la \emph{vida consumida} $p=\text{ciclo}/\text{ciclo de fallo}\in[0,1]$ y de ella se deriva la RUL $=c\,(1-p)/p$, evaluada donde la vida real es $\ge30$\,\%. Validaci\'on \emph{leave-one-DUT-out}: se entrena con dos DUT y se prueba en el tercero. La referencia usa solo la edad: $p=c/\bar L$, con $\bar L$ la vida media de los DUT de entrenamiento. Las m\'etricas son el promedio de los tres \emph{folds}.
+
+\begin{table}[H]\centering\caption{Modelos para el IGBT (leave-one-DUT-out). Error de vida = error absoluto medio de $p$; error de RUL en ciclos (1 ciclo = \SI{8}{s}). El segundo bloque usa como entrada una ventana de 10 pasos separados 100 ciclos (${\sim}$900 ciclos de historia), por lo que su referencia difiere ligeramente.}
+\begin{tabular}{llrrr}\toprule
+Variables & Modelo & Error de vida & $R^2$ & Error de RUL\\\midrule
+Referencia (ciclo / vida media) & --- & 0,085 & 0,84 & 3\,242\\
+T\'ermico ($T_{j,\max}$, $\Delta T_j$, $T_c$) & Random forest & 0,069 & 0,91 & 2\,482\\
+T\'ermico & Ridge & 0,071 & 0,90 & 2\,720\\
+$R_{th,j\text{-}c}$ & Ridge & 0,124 & 0,75 & 5\,320\\
+$V_{ce,on}$ & Ridge & 0,192 & 0,38 & 7\,491\\\midrule
+Referencia (ciclo / vida media) & --- & 0,087 & 0,82 & 3\,247\\
+Ventana de $T_{j,\max}$ & Ridge & \textbf{0,060} & \textbf{0,92} & \textbf{2\,262}\\
+Ventana de $T_{j,\max}$ & Random forest & 0,063 & 0,91 & 2\,443\\
+Ventana de $T_{j,\max}$ & MLP & 0,064 & 0,90 & 2\,426\\\bottomrule
+\end{tabular}\end{table}
+El mejor modelo (Ridge sobre la ventana de $T_{j,\max}$) se equivoca en ${\sim}6$\,\% de la vida, y mejora la referencia por edad en ${\sim}30$\,\% en RUL (2\,262 frente a 3\,247 ciclos, $\approx$5~h). $R_{th,j\text{-}c}$ y $V_{ce,on}$ solos \textbf{no superan} a la edad al generalizar entre dispositivos: la referencia es fuerte porque las vidas son parecidas (35--50~h) y DUT2, con un bond wire cortado, se comporta distinto. El MLP y el \emph{random forest} no mejoran a Ridge. Como alarma de ``\'ultimo 25\,\% de vida'' (regresi\'on log\'istica), las variables t\'ermicas dan $F_1=0{,}86$ y precisi\'on balanceada 0,90, frente a 0,69 y 0,82 de la edad ($R_{th,j\text{-}c}$: 0,76 y 0,85). El AUC ($\approx$0,99) es poco informativo, porque cualquier indicador mon\'otono ordena bien los ciclos de un mismo dispositivo.
+
+Alternativamente, extrapolar la serie $T_{j,\max}$ de cada DUT hasta el valor final t\'ipico de los otros dos (cortes del 50 al 80\,\% de la vida) da errores de 1\,226 a 3\,628 ciclos con el ajuste cuadr\'atico (referencia: 3\,547) y no mejora al acercarse al fallo; con $n=3$ estas cifras son an\'ecdoticas.
+\fig{01_c20_7.png}{.95}{RUL real y derivada del mejor modelo del bloque 1 en cada DUT de prueba.}
+\fig{01_c26_8.png}{.95}{Extrapolaci\'on de $T_{j,\max}$ desde el 70\,\% de la vida.}
+
+\section{Paquetes de potencia de TU Delft}
+\subsection{Cap.~2: Zth frente a ciclos t\'ermicos}
+Regresi\'on lineal sobre 424 puntos (436 ciclos): a \SI{150}{\celsius}, $+2{,}8\%$ ($R^2=0{,}58$); a \SI{-55}{\celsius}, $+7{,}8\%$ ($R^2=0{,}89$). La degradaci\'on es mayor y m\'as lineal a baja temperatura.
+\fig{02_c4_1.png}{.85}{Zth vs.\ ciclos t\'ermicos.}
+
+\subsection{Cap.~3: cuatro materiales}
+\begin{table}[H]\centering\caption{Impedancia t\'ermica tras 1000 ciclos (primeros vs.\ \'ultimos 100) y $R/R_0$ el\'ectrica mediana a 1000 ciclos.}
+\begin{tabular}{lrrrrr}\toprule
+Material & $Z$ ini & $Z$ fin & $\Delta Z$ [\%] & $p$ (Welch) & $R/R_0$ mediana\\\midrule
+A & 0,791 & 0,788 & $-0{,}4$ & 0,156 & 1,046\\
+B & 0,804 & 0,825 & $+2{,}6$ & $<0{,}001$ & 1,072\\
+C & 0,772 & 0,782 & $+1{,}3$ & $<0{,}001$ & 1,060\\
+D & 0,804 & 1,004 & $+24{,}9$ & $<0{,}001$ & 1,758\\\bottomrule
+\end{tabular}\end{table}
+El material D es el \'unico con degradaci\'on clara (hasta $\times 4{,}2$ en resistencia). En B, 4 de 10 muestras tienen valor cero a 1000 ciclos (fallo u omisi\'on seg\'un el readme). Las muestras 6 y 7 de A tienen datos id\'enticos, por lo que el $n$ efectivo es menor.
+\fig{02_c9_3.png}{.9}{Resistencia el\'ectrica normalizada por material.}
+
+\subsection{Cap.~5: Zth transitoria}
+\begin{table}[H]\centering\caption{Zth estacionaria (media del \'ultimo 1\% de la curva).}
+\begin{tabular}{lr}\toprule Muestra & Zth [K/W]\\\midrule
+Ag 33 \textmu m & 0,861\\ Ag 55 \textmu m & 1,700\\ Ag 98 \textmu m & 2,556\\ SAC & 1,074\\ Epoxy & 4,098\\\bottomrule\end{tabular}\end{table}
+Para Ag, el ajuste lineal da \SI{0,025}{K/W} por \textmu m y ordenada \SI{0,14}{K/W} (solo tres espesores).
+\fig{02_c12_5.png}{.9}{Curvas Zth(t) por material de uni\'on.}
+
+\subsection{Cap.~7: enfriamiento microflu\'idico}
+\begin{table}[H]\centering\caption{Potencia para $T_j=\SI{150}{\celsius}$ (interpolada) y $R_{th}$ efectiva (pendiente lineal).}
+\begin{tabular}{lrr}\toprule Configuraci\'on & $P$ a 150\,\textdegree C [W] & $R_{th}$ ef. [K/W]\\\midrule
+Referencia & 7,19 & 33,1\\ Sobre heatsink & 12,97 & 13,3\\
+Microfl.\ 100 \textmu l/s & 13,31 & 13,7\\ Microfl.\ 150 \textmu l/s & 14,99 & 11,4\\ Microfl.\ 200 \textmu l/s & 15,53 & 10,6\\\bottomrule\end{tabular}\end{table}
+\fig{02_c18_8.png}{.85}{$T_j$ frente a potencia de entrada.}
+
+\subsection{Modelos de degradaci\'on (cap.~2 y 3)}
+Solo los cap\'itulos 2 y 3 tienen evoluci\'on con los ciclos; los cap\'itulos 5 y 7 comparan configuraciones y no sirven para predecir degradaci\'on.
+
+\paragraph{A. Pron\'ostico de la impedancia t\'ermica.} Para cada una de las 6 series (cap.~2: dos temperaturas; cap.~3: materiales A--D) se entrena con el primer 70\,\% de los ciclos y se predice el 30\,\% final \'unicamente a partir del n\'umero de ciclo (partici\'on cronol\'ogica, no aleatoria, para no filtrar el futuro). Los errores son porcentajes de la impedancia inicial.
+\begin{table}[H]\centering\caption{Pron\'ostico del 30\,\% final: error absoluto medio (\% de la impedancia inicial).}
+\begin{tabular}{lrrrr}\toprule
+Serie & Persistencia & Lineal & Polinomial g2 & Random forest\\\midrule
+Cap.~2, \SI{150}{\celsius} & 1,46 & 0,85 & 0,68 & 1,62\\
+Cap.~2, \SI{-55}{\celsius} & 2,27 & 0,76 & 1,13 & 2,24\\
+Cap.~3, material A & 2,46 & 3,50 & 1,76 & 3,16\\
+Cap.~3, material B & 1,88 & 1,92 & 1,77 & 1,84\\
+Cap.~3, material C & 1,50 & 1,90 & 1,67 & 1,54\\
+Cap.~3, material D & 10,93 & 10,51 & 16,87 & 10,41\\\midrule
+Promedio & 3,42 & \textbf{3,24} & 3,98 & 3,47\\\bottomrule
+\end{tabular}\end{table}
+La tendencia lineal gana con claridad solo en el cap\'itulo 2, donde la degradaci\'on es limpia (0,8\,\% frente a 1,5--2,3\,\%); en promedio mejora poco a la persistencia (3,24\,\% frente a 3,42\,\%). En el material D todos fallan ($>10$\,\%) porque su degradaci\'on no sigue una tendencia estable, y el \emph{random forest} equivale a la persistencia porque no extrapola.
+\fig{02_c23_10.png}{.95}{Pron\'ostico del 30\,\% final de cada serie, entrenado con el 70\,\% inicial.}
+
+\paragraph{B. Alerta temprana con la resistencia el\'ectrica (cap.~3).} Con las primeras mediciones de cada muestra se predice $R/R_0$ a 1000 ciclos (regresi\'on) y si estar\'a ``degradada'' ($R/R_0\ge1{,}10$; clasificaci\'on). Quedan 34 muestras (A 10, B 6, C 9, D 9; 13 degradadas) tras quitar las filas duplicadas de A y las muestras con ceros. Validaci\'on \emph{leave-one-out} sobre muestras; clasificaci\'on con regresi\'on log\'istica.
+\begin{table}[H]\centering\caption{Alerta temprana (leave-one-out, 34 muestras). Regresi\'on con Ridge; la referencia (media global) da un error de 0,361.}
+\begin{tabular}{lrrrr}\toprule
+Variables & Error de $R/R_0$ & $R^2$ & AUC & $F_1$\\\midrule
+Solo material (one-hot) & 0,212 & 0,28 & 0,82 & 0,69\\
+$R$ temprana (100 y 200 ciclos) & 0,350 & $-0{,}08$ & 0,61 & 0,52\\
+$R$ hasta 500 ciclos & \textbf{0,159} & \textbf{0,62} & 0,76 & 0,73\\
+Material + $R$ ($\le$200 ciclos) & 0,300 & 0,29 & \textbf{0,94} & \textbf{0,80}\\\bottomrule
+\end{tabular}\end{table}
+Saber el material ya aporta mucho (D concentra 9 de las 13 muestras degradadas). La resistencia en los primeros 200 ciclos no predice por s\'i sola ($R^2<0$): los cambios iniciales son ruido. Con la medici\'on a 500 ciclos el error cae a menos de la mitad de la referencia. Con $n=34$ las m\'etricas tienen mucha incertidumbre.
+
+\section{MOSFET NASA PCoE: estr\'es t\'ermico}
+42 tests, 1,9 M muestras en estado estacionario (50,7\% en ON). Como proxy de degradaci\'on se usa $R_{ds}=V_{ds}/I_d$ en ON, restringida a muestras con $T_{pkg}$ a $\pm\SI{3}{\celsius}$ de la mediana del test para aislar el efecto de la temperatura. No es la $R_{ds,on}$ del datasheet (${\sim}$2~$\Omega$), solo un indicador relativo.
+\fig{03_c11_4.png}{.95}{$R_{ds}/R_{ds,0}$ a temperatura estacionaria (una l\'inea por test).}
+\fig{03_c13_5.png}{.95}{Cambio total y tasa de cambio de $R_{ds}$ frente a $T_{pkg}$.}
+Sobre 37 tests (excluidos 1, 40, 42 por consignas at\'ipicas) la mediana del cambio es $\approx+21\%$. La correlaci\'on de Spearman con $T_{pkg}$ es $\rho=0{,}47$ ($p=0{,}003$) para el cambio total y $0{,}44$ ($p=0{,}006$) para la tasa. El ajuste tipo Arrhenius ($E_a\approx\SI{0,55}{eV}$, $R^2=0{,}18$, $n=31$) es d\'ebil y no debe usarse para extrapolar. Los tests largos con temperatura de apagado de 280 (8--12, 14) van de $+19\%$ a $+100\%$ (test 12).
+
+\subsection{Modelos de degradaci\'on}
+Para cada test (excepto 1, 40, 42 y los de menos de 0,1~h) se toma el r\'egimen estacionario y se divide en hasta 60 bloques; cada bloque guarda la mediana de $T_{pkg}$, $I_d$, $V_{ds}$ y la raz\'on $R_{ds}/R_{ds,0}$ (${\sim}$2\,052 ventanas, 37 tests; 28,8\,\% con $R_{ds}/R_{ds,0}\ge1{,}10$). La validaci\'on es \emph{GroupKFold} (5 folds) agrupando por test, de modo que ning\'un test aparece a la vez en entrenamiento y prueba. Se hace regresi\'on de $R_{ds}/R_{ds,0}$ (Ridge y \emph{random forest}) y detecci\'on de $R_{ds}/R_{ds,0}\ge1{,}10$ (\emph{random forest}).
+\begin{table}[H]\centering\caption{MOSFET NASA: regresi\'on de $R_{ds}/R_{ds,0}$ y detecci\'on de degradaci\'on ($\ge+10$\,\%), GroupKFold por test. La referencia (media global) da un error de 0,104.}
+\begin{tabular}{lrrrrrr}\toprule
+Variables & MAE Ridge & MAE RF & $R^2$ RF & AUC & $F_1$ & Prec.\ bal.\\\midrule
+Condiciones ($h$, $T_{pkg}$, $T_{apag.}$) & 0,084 & 0,092 & 0,04 & 0,81 & 0,55 & 0,69\\
+El\'ectricas ($I_d$, $V_{ds}$, $T_{pkg}$) & 0,099 & 0,066 & 0,19 & 0,91 & 0,73 & 0,82\\
+Ambas & 0,089 & \textbf{0,057} & \textbf{0,30} & \textbf{0,97} & \textbf{0,86} & \textbf{0,91}\\\bottomrule
+\end{tabular}\end{table}
+Con condiciones y se\~nales el\'ectricas el \emph{random forest} detecta la degradaci\'on con AUC 0,97 y $F_1=0{,}86$; la regresi\'on es modesta ($R^2=0{,}30$), y Ridge casi no mejora la referencia, lo que sugiere una relaci\'on no lineal. El pron\'ostico a 10 bloques a partir de la historia (\emph{$R_{ds}/R_{ds,0}$} actual y su cambio) \textbf{no supera} a la persistencia (error 0,064--0,072 frente a 0,056). Precauci\'on: $I_d$ y $V_{ds}$ son justamente los factores de $R_{ds}$, as\'i que detectar con ellas no es independiente de la etiqueta, y las horas $h$ est\'an confundidas con el dise\~no experimental (los tests largos son de menor temperatura).
+
+\section{Conclusiones y limitaciones}
+\begin{itemize}
+\item En los tres conjuntos hay un indicador mon\'otono de degradaci\'on ($R_{th}$ en IGBT, Zth/R en TU~Delft material D, $R_{ds}$ aparente en MOSFET), pero con gran dispersi\'on entre unidades.
+\item El IGBT permite estimar la vida consumida con un error de ${\sim}6$\,\% (Ridge sobre una ventana de $T_{j,\max}$, $R^2=0{,}92$) y una RUL de ${\sim}$2\,260 ciclos de error, frente a 3\,250 de una referencia que solo usa la edad. $R_{th,j\text{-}c}$ y $V_{ce,on}$ solos no la superan al generalizar entre dispositivos. Con solo 3 DUT (vidas de 35--50~h) la mejora es modesta y no concluyente; hace falta cuantificar la incertidumbre.
+\item Con tan pocas unidades independientes bastan los modelos cl\'asicos: el MLP no supera a Ridge. El l\'imite son los datos, no la complejidad del modelo.
+\item TU~Delft: el pron\'ostico de tendencia mejora poco la persistencia (3,24\,\% frente a 3,42\,\%) y la alerta temprana (34 muestras) funciona con material m\'as resistencia, no con la resistencia temprana sola. NASA: se detecta bien una degradaci\'on $\ge+10$\,\% (AUC 0,97) pero el pron\'ostico no supera a la persistencia.
+\item TU~Delft: tamaños muestrales peque\~nos (3--11), ceros ambiguos, datos duplicados en A y solo 3 espesores BLT.
+\item NASA: duraci\'on y temperatura est\'an confundidas por el dise\~no experimental; las tasas de tests cortos son muy ruidosas.
+\end{itemize}
+\paragraph{Reproducibilidad.} Notebooks en \texttt{notebooks/}, entorno en \texttt{.venv} (\texttt{requirements.txt}), figuras con \texttt{report/export\_figs.py}. Los modelos usan \texttt{scikit-learn} y se reentrenan al ejecutar cada notebook (no se guardan); solo se conservan las m\'etricas.
+\end{document}

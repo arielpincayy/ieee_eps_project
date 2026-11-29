@@ -1,0 +1,63 @@
+\section{Conceptos y notaci\'on (gu\'ia para no especialistas)}
+\paragraph{Idea central.} Un transistor de potencia es un \emph{interruptor} que maneja corrientes grandes. Al conducir y conmutar se calienta; el calor aparece y desaparece miles de veces y, como los materiales se dilatan de forma distinta, el encapsulado se \emph{fatiga} hasta fallar (como doblar un alambre repetidamente). Estos datos miden ese envejecimiento; predecirlo es el objetivo de la \emph{prognostics}.
+
+\subsection*{Dispositivos y estructura}
+\begin{description}\setlength\itemsep{1pt}
+\item[IGBT / MOSFET] Transistores de potencia usados como interruptores controlados por voltaje en la compuerta. El IGBT soporta m\'as tensi\'on; el MOSFET conmuta m\'as r\'apido.
+\item[DUT] \emph{Device Under Test}: la unidad sometida a prueba.
+\item[Die] El chip de silicio desnudo dentro del m\'odulo.
+\item[Bond wire] Hilos finos que conectan el chip con los terminales; si se desprenden (\emph{lift-off}), la corriente se redistribuye y el dispositivo se degrada.
+\item[Die-attach / soldadura] Capa que une el chip al sustrato y conduce el calor hacia afuera; punto d\'ebil t\'ipico.
+\item[Delaminaci\'on] Separaci\'on de capas por grietas; empeora la conducci\'on t\'ermica.
+\item[Heatsink] Disipador met\'alico que evac\'ua el calor al aire o a un l\'iquido.
+\end{description}
+
+\subsection*{Magnitudes el\'ectricas (analog\'ia hidr\'aulica)}
+\begin{table}[H]\centering\small
+\begin{tabular}{p{2.6cm}p{9cm}l}\toprule S\'imbolo & Significado & Unidad\\\midrule
+$I_c,\ I_d$ & Corriente por colector (IGBT) o drenador (MOSFET): el ``caudal''. & A\\
+$V_{ce},\ V_{ds}$ & Ca\'ida de tensi\'on \emph{sobre} el interruptor: la ``presi\'on perdida''. & V\\
+$V_{ce,on}$ & Ese voltaje con el interruptor encendido; si sube a corriente fija, la resistencia interna creci\'o. & V\\
+$R=V/I$ & Ley de Ohm: resistencia. & $\Omega$\\
+$P=V\cdot I$ & Potencia disipada como calor; aqu\'i $P_{ce}=V_{ce}I_c$ (p\'erdidas de conducci\'on). & W\\
+$R_{ds,on}$ & Resistencia drenador--fuente encendido; en el an\'alisis NASA se aproxima como $V_{ds}/I_d$ (indicador relativo). & $\Omega$\\\bottomrule
+\end{tabular}\end{table}
+
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{modulo_capas.pdf}\caption{(A) Capas de un m\'odulo de potencia t\'ipico por las que el calor viaja del chip al disipador, con los dos fallos m\'as comunes. (B) Cada capa se comporta como una resistencia t\'ermica en serie. Esquema ilustrativo, no es la estructura exacta del m\'odulo ensayado.}\end{figure}
+
+\subsection*{Magnitudes t\'ermicas (la misma ley de Ohm, con calor)}
+\begin{description}\setlength\itemsep{1pt}
+\item[$T_j,\ T_c,\ T_{amb}$] Temperatura de la uni\'on (el chip, el punto m\'as caliente), de la carcasa y del ambiente.
+\item[$R_{th}$ {[}K/W{]}] Resistencia t\'ermica: grados que sube la temperatura por cada vatio disipado, $R_{th,j\text{-}c}=(T_j-T_c)/P$. Equivale a $R=V/I$ con temperatura en lugar de voltaje y potencia en lugar de corriente. \textbf{Si crece con el tiempo, el calor sale peor y el paquete se deterior\'o.}
+\item[$Z_{th}(t)$] Impedancia t\'ermica transitoria: $R_{th}$ dependiente del tiempo, es decir, la \emph{respuesta al escal\'on} del sistema t\'ermico. Su valor final es $R_{th}$.
+\item[K/W vs.\ \textdegree C/W] Equivalentes: una diferencia de 1~K es una diferencia de 1~\textdegree C.
+\end{description}
+
+\subsection*{Pruebas y degradaci\'on}
+\begin{description}\setlength\itemsep{1pt}
+\item[Power cycling] Encender y apagar la corriente para calentar y enfriar el dispositivo hasta que falle (aqu\'i 6~s ON / 2~s OFF).
+\item[Thermal cycling] Igual, pero variando la temperatura ambiente en c\'amara (p.\,ej.\ $-55\leftrightarrow+150$~\textdegree C).
+\item[Fatiga t\'ermica] Los materiales tienen distinto coeficiente de dilataci\'on (\emph{CTE mismatch}); los ciclos acumulan grietas.
+\item[AQG 324] Gu\'ia europea de calificaci\'on de m\'odulos de potencia; fin de vida t\'ipico: $+20\%$ de $R_{th}$ (criterio usado en la secci\'on del IGBT).
+\item[BLT] \emph{Bond-Line Thickness}: espesor de la capa de uni\'on; m\'as gruesa implica m\'as $R_{th}$.
+\item[Ag sinterizada, SAC, epoxy] Materiales de uni\'on: plata sinterizada (muy buen conductor), soldadura SAC (esta\~no-plata-cobre, est\'andar) y epoxy (adhesivo, peor conductor).
+\item[Microflu\'idico] Enfriamiento con microcanales por los que circula agua; el caudal se da en \textmu l/s.
+\end{description}
+
+\subsection*{Conceptos de datos y prognostics}
+\begin{description}\setlength\itemsep{1pt}
+\item[Health indicator (HI)] Variable monótona con el desgaste ($R_{th}$, $V_{ce,on}$): el \emph{feature} para predecir.
+\item[SoH / RUL] \emph{State of Health} (grado de degradaci\'on) y \emph{Remaining Useful Life} (tiempo o ciclos restantes hasta el criterio de fallo).
+\item[Arrhenius, $E_a$] Muchos procesos de desgaste se aceleran exponencialmente con la temperatura: tasa $\propto e^{-E_a/(k_BT)}$, con $E_a$ la energ\'ia de activaci\'on (eV) y $k_B$ la constante de Boltzmann.
+\item[Spearman $\rho$] Correlaci\'on de rangos: mide si dos variables crecen juntas aunque no linealmente ($\pm1$ = mon\'otona perfecta).
+\item[Test de Welch] Prueba $t$ para comparar medias sin suponer varianzas iguales; un $p$-valor bajo indica que la diferencia no parece azar.
+\item[Media m\'ovil] Promedio sobre una ventana deslizante, usado para filtrar ruido de conmutaci\'on.
+\item[Vida consumida] Fracci\'on de la vida total ya gastada, $p=\text{ciclo}/\text{ciclo de fallo}$ (0 = nuevo, 1 = fallo). Solo se conoce en ensayos hasta el fallo; el modelo la estima a partir de las mediciones.
+\item[RUL derivada] A partir de la vida consumida estimada $p$ en el ciclo $c$: $\text{RUL}=c\,(1-p)/p$. Amplifica los errores de $p$ cuando $p$ es peque\~na.
+\item[MAE / RMSE] Error absoluto medio y ra\'iz del error cuadr\'atico medio, en las unidades de la variable (menor es mejor; RMSE penaliza m\'as los errores grandes).
+\item[$R^2$] Fracci\'on de la variaci\'on explicada frente a predecir siempre la media (1 = perfecto, 0 = igual que la media, $<0$ = peor).
+\item[AUC / $F_1$ / precisi\'on balanceada] M\'etricas de clasificaci\'on. AUC: 0,5 = azar, 1 = perfecto (mide si ordena bien los casos); $F_1$ combina precisi\'on y exhaustividad; la precisi\'on balanceada promedia el acierto de cada clase.
+\item[Leave-one-out / GroupKFold] Validaci\'on que deja fuera una unidad completa (un DUT, un test, una muestra) mientras el modelo se entrena con el resto; mide si generaliza a unidades nuevas.
+\item[Persistencia / referencia (\emph{baseline})] Predicci\'on trivial (``el futuro es el \'ultimo valor'', o ``vida = vida media'') que un modelo debe superar para aportar algo.
+\end{description}
+
